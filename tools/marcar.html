@@ -1,0 +1,55 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marcação vocal</title>
+<style>
+body{background:#16181d;color:#eee;font:16px/1.6 system-ui;max-width:850px;margin:4vh auto;padding:16px}h1{letter-spacing:-1px}small,strong{color:#a6ecc4}audio,textarea{display:block;width:100%;margin:14px 0}textarea{background:#242832;color:white;padding:10px;box-sizing:border-box;border:1px solid #566}button,select{background:#afe9cb;padding:12px;border:0;border-radius:6px;font-weight:bold;margin:3px;cursor:pointer}#line{min-height:70px;font-size:26px;overflow-wrap:anywhere}#status{color:#ffc777}kbd{border:1px solid;padding:3px 6px;border-radius:4px}
+</style>
+<small>FERRAMENTA LOCAL / SINCRONIA</small><h1>Marque a voz na master</h1>
+<label>Áudio <input id="file" type="file" accept="audio/*"></label>
+<audio controls id="song"></audio>
+<textarea rows="5" id="lyrics" placeholder="Cole a letra. Uma linha por cartão."></textarea>
+<select id="mode"><option value="line">Frases</option><option value="word">Palavras</option></select>
+<select id="speed"><option>1</option><option>0.75</option><option>0.5</option></select>
+<button id="init">Preparar / reiniciar</button>
+<p>Prepare, dê play e pressione <kbd>M</kbd> a cada começo. Use <kbd>F</kbd> no fim da frase para marcar silêncio. Sem F, ela vai até a próxima frase ou até o fim da faixa. Desfaça com <kbd>Z</kbd> e volte o áudio manualmente. Salve antes de sair.</p>
+<div id="line"></div><div id="status" role="status"></div>
+<button id="play">Play / pausa</button><button id="mark">M · Ataque</button><button id="finish">F · Fim</button><button id="undo">Z · Desfazer</button><button id="save">Baixar cues.json</button>
+<script>
+const el=id=>document.getElementById(id), song=el('song')
+let rows=[],queue=[],events=[],word=false,url=''
+el('file').onchange=()=>{if(!el('file').files.length)return;URL.revokeObjectURL(url);song.src=url=URL.createObjectURL(el('file').files[0]);events=[];show()}
+el('speed').onchange=()=>song.playbackRate=+el('speed').value
+function count(){return events.filter(x=>!x.end).length}
+function show(msg=''){
+ const i=count()
+ el('line').textContent=queue[i]?queue[i].text:(i?'Fim das marcações':'')
+ el('status').textContent=msg||i+' / '+queue.length+' ataques · '+(events.at(-1)?.t??0)+' s'
+}
+el('init').onclick=()=>{
+ if(events.length&&!confirm('Limpar as marcações atuais?'))return
+ rows=el('lyrics').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
+ word=el('mode').value==='word';events=[]
+ queue=rows.flatMap((s,i)=>(word?s.split(/\s+/):[s]).map(text=>({text,i})))
+ song.pause();if(song.readyState)song.currentTime=0;show()
+}
+function mark(end){
+ const n=count(),t=+song.currentTime.toFixed(3)
+ if(!Number.isFinite(song.duration)||!queue.length)return show('Prepare a letra e o áudio.')
+ if(t<=(events.at(-1)?.t??-1)||(!end&&t>=song.duration))return show('Confira a posição do áudio.')
+ if(end&&(!n||events.at(-1).end||queue[n]?.i===queue[n-1].i))return show('Use F após a última palavra da frase.')
+ if(!end&&!queue[n])return
+ events.push({end,t,i:queue[end?n-1:n].i});show()
+}
+el('mark').onclick=()=>mark(false);el('finish').onclick=()=>mark(true)
+el('undo').onclick=()=>{events.pop();show()}
+el('play').onclick=()=>{song.playbackRate=+el('speed').value;if(song.paused)song.play();else song.pause()}
+document.onkeydown=e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.target.matches('textarea,input,select'))return
+ const id={m:'mark',z:'undo',f:'finish'}[e.key.toLowerCase()];if(id)el(id).click()}
+el('save').onclick=()=>{
+ if(!queue.length||count()!==queue.length)return show('Complete as marcações antes de exportar.')
+ const cues=rows.map((text,i)=>{
+ const ev=events.filter(e=>e.i===i), times=ev.filter(e=>!e.end).map(e=>e.t)
+ return {text,start:times[0],end:ev.find(e=>e.end)?.t??events.find(e=>e.i===i+1)?.t??song.duration,...(word?{words:times}:{})}
+ })
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(cues,null,2)],{type:'application/json'}));a.download='cues.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+</script></html>
